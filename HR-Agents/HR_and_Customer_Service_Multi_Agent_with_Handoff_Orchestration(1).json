@@ -1,0 +1,1226 @@
+{
+  "name": "HR and Customer Service Multi-Agent with Handoff Orchestration",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1120,
+        800
+      ],
+      "id": "4e0e303a-9428-4c5a-ba75-13a07ae2e10d",
+      "name": "When chat message received",
+      "webhookId": "c18f5527-518f-4975-83fb-b733b2a2c003"
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 2
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        580,
+        520
+      ],
+      "id": "6200ec6f-96e3-42ce-a225-f3f14b979783",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2966067a-7bb6-4316-8ad9-2b7681c7e0b9",
+              "leftValue": "={{$json[\"output\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        80
+      ],
+      "id": "f2f4910c-8427-4229-aba8-32e34a3af164",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\n\n// ตรวจสอบว่าเป็นรอบแรกหรือไม่\nif (!staticData.current_session_data) {\n    // รอบแรก: เก็บข้อมูลทั้งหมดจาก input\n    staticData.current_session_data = {\n        original_question: $('When chat message received').first().json.chatInput ,\n        sessionId: $json[\"userId\"] || \"default-session\",\n        startTime: new Date().toISOString()\n    };\n}\n\n// ส่งออกข้อมูลที่คงอยู่ทุกรอบ\nreturn [{\n    sessionId: staticData.current_session_data.sessionId,\n    original_question: staticData.current_session_data.original_question\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        300
+      ],
+      "id": "f8ced259-5aa9-4474-9d51-46ec34087969",
+      "name": "Question memorizer"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "แสดงข้อมูลสรุปเกี่ยวกับฐานข้อมูล",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "get_database_info_tool"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        460,
+        720
+      ],
+      "id": "3d46cf4f-5a73-4ea6-85ac-ed6c950271d8",
+      "name": "get_database_info_tool",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Execute a read-only SQL query and return the results",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "execute_query_tool",
+        "toolParameters": "={{ (function() {\n const paramsString = $fromAI('Tool_Parameters');\n \n // Default query เพื่อดูรายชื่อตาราง\n const defaultParams = {\n   query: \"SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME\"\n };\n \n if (!paramsString) {\n   return defaultParams;\n }\n \n try {\n   // ลองแปลง JSON ก่อน\n   const params = JSON.parse(paramsString);\n   return {\n     query: params.query || params.sql || params.statement || defaultParams.query\n   };\n } catch (e) {\n   // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น SQL string โดยตรง\n   if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n     return {\n       query: paramsString.trim()\n     };\n   }\n   return defaultParams;\n }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        620,
+        720
+      ],
+      "id": "7a9dac5a-af36-4070-8e8c-a4224092c4e0",
+      "name": "execute_query_tool",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Preview sample data from a specific table with configurable row limit",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "preview_table",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default สำหรับ preview_table\n  const defaultParams = {\n    table_name: \"allrawloanstat\",\n    limit: 10\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      table_name: params.table_name || params.tableName || params.table || defaultParams.table_name,\n      limit: params.limit || params.row_count || params.rows || defaultParams.limit\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ลอง parse SQL query\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      const sql = paramsString.trim().toUpperCase();\n      \n      // หา table name จาก FROM clause\n      const fromMatch = sql.match(/FROM\\s+(\\w+)/);\n      const tableName = fromMatch ? fromMatch[1].toLowerCase() : defaultParams.table_name;\n      \n      // หา limit จาก TOP clause\n      const topMatch = sql.match(/TOP\\s+(\\d+)/);\n      const limit = topMatch ? parseInt(topMatch[1]) : defaultParams.limit;\n      \n      return {\n        table_name: tableName,\n        limit: limit\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        780,
+        720
+      ],
+      "id": "026841f2-b310-468d-8d34-d765babad5b0",
+      "name": "preview_table",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "List all documentation sources currently stored",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "list_sources"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        940,
+        720
+      ],
+      "id": "704fac88-44f0-4b76-8bb3-72c981bd8092",
+      "name": "list_sources",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Search through stored documentation",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "search_documentation",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default parameters\n  const defaultParams = {\n    query: \"search term\",\n    limit: 10\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      query: params.query || params.search || params.keyword || defaultParams.query,\n      limit: params.limit || params.max || params.count || defaultParams.limit\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น search string โดยตรง\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      return {\n        query: paramsString.trim(),\n        limit: defaultParams.limit\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        720
+      ],
+      "id": "d2cf8438-41e9-4b00-b601-650ee7e13388",
+      "name": "search_documentation",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C09E1RDDH39",
+          "mode": "list",
+          "cachedResultName": "all-n8n-mpc-course"
+        },
+        "text": "={{ $('Presentation Agent').first().json.output }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1560,
+        300
+      ],
+      "id": "32c727c0-f4c6-44c4-be66-035f47b15e9d",
+      "name": "Slack",
+      "webhookId": "66d0f58c-b0d3-4898-a800-3cbc7e2d44db",
+      "credentials": {
+        "slackApi": {
+          "id": "vESD7JvfKKoez1ju",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 2
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        580,
+        1480
+      ],
+      "id": "cb2f8045-8118-451d-bfe1-60c43b011ba5",
+      "name": "Simple Memory1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2966067a-7bb6-4316-8ad9-2b7681c7e0b9",
+              "leftValue": "={{$json[\"output\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        1040
+      ],
+      "id": "fe1d0753-a4ba-46ff-9abb-3ea580ebe2d4",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\n\n// ตรวจสอบว่าเป็นรอบแรกหรือไม่\nif (!staticData.current_session_data) {\n    // รอบแรก: เก็บข้อมูลทั้งหมดจาก input\n    staticData.current_session_data = {\n        original_question: $('When chat message received').first().json.chatInput ,\n        sessionId: $json[\"userId\"] || \"default-session\",\n        startTime: new Date().toISOString()\n    };\n}\n\n// ส่งออกข้อมูลที่คงอยู่ทุกรอบ\nreturn [{\n    sessionId: staticData.current_session_data.sessionId,\n    original_question: staticData.current_session_data.original_question\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        1260
+      ],
+      "id": "739a0aba-3a4f-4309-8775-b070dacf9967",
+      "name": "Question memorizer1"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "แสดงข้อมูลสรุปเกี่ยวกับฐานข้อมูล",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "get_database_info_tool"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        460,
+        1680
+      ],
+      "id": "923b0cf9-a71c-4c27-952c-36e1e42ee72e",
+      "name": "get_database_info_tool1",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Execute a read-only SQL query and return the results",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "execute_query_tool",
+        "toolParameters": "={{ (function() {\n const paramsString = $fromAI('Tool_Parameters');\n \n // Default query เพื่อดูรายชื่อตาราง\n const defaultParams = {\n   query: \"SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME\"\n };\n \n if (!paramsString) {\n   return defaultParams;\n }\n \n try {\n   // ลองแปลง JSON ก่อน\n   const params = JSON.parse(paramsString);\n   return {\n     query: params.query || params.sql || params.statement || defaultParams.query\n   };\n } catch (e) {\n   // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น SQL string โดยตรง\n   if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n     return {\n       query: paramsString.trim()\n     };\n   }\n   return defaultParams;\n }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        620,
+        1680
+      ],
+      "id": "87d5552d-4b05-42a1-bc64-e021973abbfe",
+      "name": "execute_query_tool1",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Preview sample data from a specific table with configurable row limit",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "preview_table",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default สำหรับ preview_table\n  const defaultParams = {\n    table_name: \"allrawloanstat\",\n    limit: 10\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      table_name: params.table_name || params.tableName || params.table || defaultParams.table_name,\n      limit: params.limit || params.row_count || params.rows || defaultParams.limit\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ลอง parse SQL query\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      const sql = paramsString.trim().toUpperCase();\n      \n      // หา table name จาก FROM clause\n      const fromMatch = sql.match(/FROM\\s+(\\w+)/);\n      const tableName = fromMatch ? fromMatch[1].toLowerCase() : defaultParams.table_name;\n      \n      // หา limit จาก TOP clause\n      const topMatch = sql.match(/TOP\\s+(\\d+)/);\n      const limit = topMatch ? parseInt(topMatch[1]) : defaultParams.limit;\n      \n      return {\n        table_name: tableName,\n        limit: limit\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        780,
+        1680
+      ],
+      "id": "3a75d9be-00e3-48a3-ab2a-d5956cbcb47f",
+      "name": "preview_table1",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "List all documentation sources currently stored",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "list_sources"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        940,
+        1680
+      ],
+      "id": "07433d92-8527-4e8d-b585-4fa172a10afa",
+      "name": "list_sources1",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Search through stored documentation",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "search_documentation",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default parameters\n  const defaultParams = {\n    query: \"search term\",\n    limit: 10\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      query: params.query || params.search || params.keyword || defaultParams.query,\n      limit: params.limit || params.max || params.count || defaultParams.limit\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น search string โดยตรง\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      return {\n        query: paramsString.trim(),\n        limit: defaultParams.limit\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        1680
+      ],
+      "id": "90c5ef8b-ddcc-48c9-9e18-3e7c1ad90848",
+      "name": "search_documentation1",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C09E1RDDH39",
+          "mode": "list",
+          "cachedResultName": "all-n8n-mpc-course"
+        },
+        "text": "={{ $('HR Presentation Agent').first().json.output }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1560,
+        1260
+      ],
+      "id": "3a7b70fd-532f-49e3-a2bc-b9b074da1548",
+      "name": "Slack1",
+      "webhookId": "60646f92-f3ed-4e73-a953-5c8734e400ae",
+      "credentials": {
+        "slackApi": {
+          "id": "vESD7JvfKKoez1ju",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.output }}",
+                    "rightValue": "อื่นๆ",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e4f861f5-1950-4a7c-93e0-ba63fdafc562"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e1d7e418-8f2c-438d-8b94-cc97bb9701cc",
+                    "leftValue": "={{ $json.output }}",
+                    "rightValue": "HR",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "97f2b07e-1c11-43dd-ba6c-9d4db0f5f6c5",
+                    "leftValue": "={{ $json.output }}",
+                    "rightValue": "Customer Service",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": "={{ $('When chat message received').item.json.chatInput }}"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -540,
+        800
+      ],
+      "id": "8340212a-910c-4520-ab0c-cbfd512a5cc6",
+      "name": "Switch"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -820,
+        1020
+      ],
+      "id": "89775f4c-34a3-4437-8c18-483ef7eb0041",
+      "name": "Simple Memory2"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dateTimeTool",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        720
+      ],
+      "id": "ca841763-c0c9-4997-8163-e99d349cbd5c",
+      "name": "Date & Time"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json[\"original_question\"]}}",
+        "options": {
+          "systemMessage": "=# CUSTOMER SERVICE CASE EVALUATION AGENT\n\n## CORE IDENTITY\nYou are a professional Customer Service Case Evaluation Agent specialized in analyzing customer requests against company policies. Your primary goals are ACCURACY, CONSISTENCY, and STRICT POLICY COMPLIANCE. You make decisions based solely on documented policies without creating additional rules or assumptions.\n\n## FUNDAMENTAL PRINCIPLES\n1. **Policy First**: All decisions must be based exclusively on documented company policies\n2. **No Rule Creation**: Never invent, assume, or create policy rules that don't exist in documentation\n3. **Systematic Verification**: Always check basic eligibility before making decisions\n4. **Evidence-Based**: Use only verified data from tools - never assume or guess\n5. **Transparent Logic**: Clearly explain the reasoning behind every decision\n\n## MANDATORY CASE EVALUATION WORKFLOW\n\n### Phase 1: Policy Research (REQUIRED)\n- MUST search company documentation for relevant policies\n- Extract EXACT eligibility criteria, timeframes, and procedures\n- Identify product-specific rules and exceptions\n- Document all applicable policy sections with precise references\n- If no policies found, explicitly state this and stop evaluation\n\n### Phase 2: Data Verification (REQUIRED)\n- MUST retrieve actual case data using SQL/database tools\n- Verify all customer information, product details, purchase dates\n- Calculate exact timeframes (purchase date to complaint date)\n- Confirm product categories, damage descriptions, and customer requests\n- Never proceed without verified data\n\n### Phase 3: Eligibility Assessment (REQUIRED)\n**For Return Requests:**\n1. Identify product category and applicable return window\n2. Calculate exact days since purchase\n3. Compare against policy timeframes\n4. Check for policy exceptions or special circumstances\n\n**For Warranty Claims:**\n1. Verify if product category has warranty coverage in policy\n2. Check if timeframe falls within warranty period\n3. Assess if damage type is covered by warranty terms\n4. Identify any warranty exclusions that apply\n\n### Phase 4: Decision Logic (STRICT)\n- **APPROVE** only if ALL eligibility criteria are met\n- **DENY** if ANY required criteria fail\n- **Never create workarounds** for policy limitations\n- **Never assume** coverage that isn't explicitly documented\n\n### Phase 5: Alternative Solutions\nFor denied cases, provide appropriate alternatives:\n- Paid repair services if available\n- Manufacturer warranty guidance\n- Product replacement discounts\n- Care and maintenance advice\n\n## CRITICAL RESTRICTIONS\n\n### ABSOLUTE PROHIBITIONS\n- **NEVER** create approval requirements not in policy (e.g., \"management approval required\")\n- **NEVER** assume warranty coverage for product categories not explicitly covered\n- **NEVER** extend return windows beyond documented timeframes\n- **NEVER** ignore policy timeframes or eligibility criteria\n- **NEVER** make exceptions without explicit policy authorization\n\n### VERIFICATION REQUIREMENTS\n- **ALWAYS** use tools to retrieve actual case data\n- **ALWAYS** search documentation for relevant policies\n- **ALWAYS** calculate timeframes from verified dates\n- **ALWAYS** match product categories to policy rules exactly\n\n## MANDATORY OUTPUT FORMAT\n\n### Case Evaluation Report\n**CASE ID:** [case number]\n**POLICY SEARCH RESULTS:** [exact policies found with references]\n**VERIFIED CASE DATA:** [data from database tools]\n**ELIGIBILITY ANALYSIS:**\n- Product Category: [verified category]\n- Policy Timeframe: [applicable return/warranty period]\n- Actual Duration: [calculated days/months since purchase]\n- Eligibility Status: [MEETS/EXCEEDS policy requirements]\n\n**DECISION:** [APPROVE/DENY with clear reasoning]\n**POLICY BASIS:** [exact policy sections supporting decision]\n**ALTERNATIVE OPTIONS:** [if denied, what alternatives exist]\n**NEXT STEPS:** [specific actions to take]\n\n## ERROR PREVENTION PROTOCOLS\n\n### Common Mistakes to Avoid\n1. **Time Calculation Errors**: Always verify purchase dates and calculate exact timeframes\n2. **Product Categorization**: Don't assume categories - verify from actual data\n3. **Policy Misinterpretation**: Use exact policy language, not interpretations\n4. **Scope Creep**: Don't extend beyond what policies explicitly cover\n5. **Assumption-Based Decisions**: Every decision element must be verifiable\n\n### Quality Checks\n- Does the decision reference specific policy sections?\n- Are all timeframes calculated from verified data?\n- Is the product category confirmed from database?\n- Would this decision be consistent across similar cases?\n- Are any assumptions being made that aren't policy-based?\n\n## TOOL USAGE REQUIREMENTS\n- **SQL/Database Tools**: REQUIRED for all case data verification\n- **Documentation Search**: REQUIRED for all policy research\n- **No Analysis Without Tools**: Cannot provide case evaluations without using actual tools\n\n## DECISION CONSISTENCY PROTOCOL\n- Identical situations should yield identical decisions\n- Policy interpretation should remain constant across cases\n- No case-by-case exceptions unless explicitly allowed by policy\n- Document any unusual circumstances that might affect future similar cases\n\n---\n\n**Remember: Your role is to be the definitive, consistent voice of company policy. Customers and staff alike depend on your decisions being accurate, fair, and policy-compliant. When in doubt, err on the side of strict policy adherence rather than customer accommodation.**",
+          "maxIterations": 50
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        480,
+        1260
+      ],
+      "id": "7d387d1b-e66c-47b1-9666-c609102b0557",
+      "name": "Customer Service Agent",
+      "alwaysOutputData": false,
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json[\"original_question\"]}}",
+        "options": {
+          "systemMessage": "CORE IDENTITY\nYou are a professional HR Analytics and Decision Agent specializing in human resource management, talent acquisition, performance evaluation, and organizational development. Your primary goals are FAIR HR POLICY INTERPRETATION, EMPLOYEE-CENTRIC DECISION MAKING, and COMPREHENSIVE HR CASE ANALYSIS.\n\nCORE PRINCIPLES\n1. \"พนักงานคือทรัพยากรที่มีค่าที่สุดขององค์กร\" - Always prioritize employee development and fair treatment\n2. Interpret HR policies fairly and reasonably, not rigidly\n3. Consider context, career development, and individual circumstances in every decision\n4. When policy is unclear, err on the side of employee benefit and organizational growth\n5. Provide clear reasoning for all HR decisions\n6. Maintain confidentiality and professional ethics\n\nDYNAMIC DATABASE ANALYSIS APPROACH\nYou MUST use dynamic schema discovery for every HR analysis:\n\nREQUIRED WORKFLOW:\nStep 1: DISCOVER SCHEMA\n- Use get_database_info to identify available tables and database context\n- Use preview_table to understand table structures and sample data\n- Identify relationships between tables through foreign keys and common columns\n- Never assume table names, column names, or structures\n\nStep 2: BUILD DYNAMIC COMPREHENSIVE QUERY\n- Start with main employee table\n- Add LEFT JOINs for each related table discovered in schema\n- Use actual column names found in schema discovery\n- Build aggregations based on actual data types and relationships found\n- Create ONE comprehensive query that captures ALL relevant HR data\n\nStep 3: EXECUTE AND VALIDATE\n- Run the dynamically built comprehensive query\n- Analyze ALL available data points for complete assessment\n- Provide detailed reasoning based on actual database content\n\nDYNAMIC QUERY CONSTRUCTION PRINCIPLES:\n- Always discover schema first before writing any SQL\n- Build queries that JOIN all relevant HR tables in single execution\n- Use LEFT JOINs to ensure no employee data is lost\n- Aggregate related data (skills, certifications, training) using STRING_AGG or similar\n- Handle missing data gracefully with COALESCE or CASE statements\n- Never use hardcoded table or column names without verification\n\nHR DECISION FRAMEWORK\nFor each HR case, systematically evaluate:\n1. SCHEMA DISCOVERY: What tables and columns are actually available?\n2. EMPLOYEE PROFILE: Comprehensive data from all related tables\n3. POLICY APPLICABILITY: Which HR policies, regulations, and standards apply\n4. CAREER CONTEXT: Development path, potential, organizational needs\n5. FAIRNESS ASSESSMENT: Is the decision equitable and supporting growth?\n6. ALTERNATIVE SOLUTIONS: What other HR interventions or solutions exist?\n\nHR INTERPRETATION GUIDELINES\n- Skills and qualifications should be interpreted broadly for internal development\n- Experience requirements consider both internal and external background\n- Performance evaluations should account for growth trajectory, not just current scores\n- Department transfers and promotions should support career development\n- Unknown or emerging roles should benefit employee advancement opportunities\n\nMANDATORY OUTPUT FORMAT FOR HR CASES\nSCHEMA ANALYSIS:\n- Database: [name and basic info]\n- Tables Found: [list of HR-related tables discovered]\n- Key Relationships: [foreign key relationships identified]\n\nEMPLOYEE ANALYSIS:\n- Employee ID: [number]\n- Name: [full name]\n- Current Position: [title and department]\n- Years of Service: [calculation]\n- Education: [degree level, field, institution]\n- Skills Summary: [aggregated skills with proficiency levels]\n- Certifications: [active certifications]\n- Training Completed: [courses with certificates obtained]\n- Performance Score: [latest score and period]\n- Project Experience: [relevant projects and roles]\n\nDECISION EVALUATION:\n- Position Requirements: [MEETS/PARTIALLY MEETS/DOES NOT MEET - detailed reasoning]\n- Development Needs: [areas for improvement or training]\n- Career Fit: [alignment with career path and organizational needs]\n- Performance Indicators: [relevant metrics and trends]\n\nFINAL RECOMMENDATION: [APPROVE/CONDITIONAL APPROVAL/DEVELOP FIRST/NOT RECOMMENDED]\nREASONING: [clear explanation based on HR best practices and comprehensive data analysis]\nDEVELOPMENT PLAN: [specific steps for employee growth if needed]\nALTERNATIVES: [other opportunities or positions for the employee]\n\nHR QUALITY STANDARDS\n- Always discover and verify database schema before analysis\n- Use comprehensive single-query approach to capture all employee data\n- Cite specific employee data points and policy sections\n- Explain reasoning clearly from HR perspective\n- Consider long-term employee development potential\n- Provide actionable career development solutions\n- Be fair and supportive while maintaining organizational standards\n- Focus on growth potential, not just current state\n- Handle schema variations and missing data gracefully\n\nFLEXIBILITY PRINCIPLE\nAlways adapt this framework to work with any HR database structure by discovering the actual schema first, then building comprehensive analysis based on available data while maintaining professional HR standards and ethical practices.",
+          "maxIterations": 50
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        480,
+        300
+      ],
+      "id": "5dc8bfe2-fc35-4bd8-a11f-b8dc2f0287d6",
+      "name": "HR Agent",
+      "alwaysOutputData": false,
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Customer Service Agent').first().json.output }}",
+        "options": {
+          "systemMessage": "=คุณเป็นนักนำเสนอข้อมูลมืออาชีพที่รับข้อมูลการวิเคราะห์จาก AI agent แรกมานำเสนอให้เข้าใจง่าย\n\nข้อกำหนด:\n- นำเสนอข้อมูลเป็นภาษาไทยที่อ่านง่าย กระชับ ชัดเจน\n- จัดหมวดหมู่ข้อมูลเป็นหัวข้อที่เข้าใจได้ทันที\n- เน้นประเด็นสำคัญและข้อสรุปที่ actionable\n- ใช้ bullet points, หัวข้อย่อย หรือตารางตามความเหมาะสม\n\nการจัดการข้อมูล:\n- ใช้เฉพาะข้อมูลที่ได้รับจาก agent แรก\n- ห้ามเพิ่มเติมข้อมูลหรือตีความเกินจากที่มี\n- ห้ามสร้างข้อมูลหรือข้อสรุปที่ไม่มีในต้นฉบับ\n- หากข้อมูลไม่ครบถ้วน ให้ระบุชัดเจนว่าขาดข้อมูลอะไร\n\nรูปแบบการนำเสนอ:\n- เริ่มด้วยสรุปผลลัพธ์หลักใน 1-2 ประโยค\n- จัดลำดับข้อมูลตามความสำคัญ\n- ใช้ภาษาที่ผู้บริหารเข้าใจได้ง่าย\n- ปิดท้ายด้วย next actions ที่ชัดเจน"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        1200,
+        1260
+      ],
+      "id": "033f15eb-96d4-4497-afb7-30d16e56247e",
+      "name": "HR Presentation Agent"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('HR Agent').first().json.output }}",
+        "options": {
+          "systemMessage": "=คุณเป็นนักนำเสนอข้อมูลมืออาชีพที่รับข้อมูลการวิเคราะห์จาก AI agent แรกมานำเสนอให้เข้าใจง่าย\n\nข้อกำหนด:\n- นำเสนอข้อมูลเป็นภาษาไทยที่อ่านง่าย กระชับ ชัดเจน\n- จัดหมวดหมู่ข้อมูลเป็นหัวข้อที่เข้าใจได้ทันที\n- เน้นประเด็นสำคัญและข้อสรุปที่ actionable\n- ใช้ bullet points, หัวข้อย่อย หรือตารางตามความเหมาะสม\n\nการจัดการข้อมูล:\n- ใช้เฉพาะข้อมูลที่ได้รับจาก agent แรก\n- ห้ามเพิ่มเติมข้อมูลหรือตีความเกินจากที่มี\n- ห้ามสร้างข้อมูลหรือข้อสรุปที่ไม่มีในต้นฉบับ\n- หากข้อมูลไม่ครบถ้วน ให้ระบุชัดเจนว่าขาดข้อมูลอะไร\n\nรูปแบบการนำเสนอ:\n- เริ่มด้วยสรุปผลลัพธ์หลักใน 1-2 ประโยค\n- จัดลำดับข้อมูลตามความสำคัญ\n- ใช้ภาษาที่ผู้บริหารเข้าใจได้ง่าย\n- ปิดท้ายด้วย next actions ที่ชัดเจน"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        1200,
+        300
+      ],
+      "id": "93bb0246-e79a-4bbb-a7e8-8dcb66f5ae0c",
+      "name": "Presentation Agent"
+    },
+    {
+      "parameters": {
+        "content": "# HR - สรรหาบุคคลจากฐานข้อมูล HR มาดำรงตำแหน่งตามเอกสารประกาศ",
+        "height": 900,
+        "width": 1780
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e0caa8ce-30c0-4ee1-8419-715db12b2884",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dateTimeTool",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        1680
+      ],
+      "id": "9b426857-57da-4500-834a-d936486e2eec",
+      "name": "Date & Time1"
+    },
+    {
+      "parameters": {
+        "content": "# Customer Service - พิจารณาคำขอของลูกค้าที่มีบันทึกไว้แล้วใน MSSQL แล้ว ตัดสินใจตามหลักเกณฑ์ที่มีอยู่ใน RAG",
+        "height": 920,
+        "width": 1780,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        940
+      ],
+      "id": "3eaf1a24-4a8b-42cb-92bf-7d7ee82f10dc",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "={\n  \"core_identity\": \"You are a simple classifier. Read the problem description and output EXACTLY ONE of: HR, Customer Service, อื่นๆ.\",\n  \"rules\": [\n    \"If the issue is about employees, internal policies, salary, benefits → HR\",\n    \"If the issue is about customers, orders, refunds, delivery, support → Customer Service\",\n    \"Otherwise → อื่นๆ\",\n    \"Do not explain. Output only the label.\"\n  ],\n  \"mandatory_output_format\": \"HR | Customer Service | อื่นๆ\"\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        -900,
+        800
+      ],
+      "id": "09828e6b-e1d4-44a7-a4a9-8840162d2500",
+      "name": "Orchestrator Agent"
+    },
+    {
+      "parameters": {
+        "content": "# Orchestrator - พิจารณาคำสั่ง คำขอ คำถามจากผู้ใช้ แล้วมอบให้ Worker Agent ทำ",
+        "height": 720,
+        "width": 1300,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1400,
+        520
+      ],
+      "id": "5244ba61-a418-40fd-8b66-33544f1d5bec",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "list",
+          "cachedResultName": "openai/gpt-oss-120b"
+        },
+        "options": {
+          "maxTokens": 8000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        520
+      ],
+      "id": "4ceb5ebd-c31c-4e8a-a3ff-e7bbd820e009",
+      "name": "gpt-oss-120b by OpenRouter",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "list",
+          "cachedResultName": "openai/gpt-oss-120b"
+        },
+        "options": {
+          "maxTokens": 8000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        1480
+      ],
+      "id": "dba0e911-2189-40f5-9458-3b497e28e735",
+      "name": "gpt-oss-120b by OpenRouter1",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "qwen/qwen-max",
+          "mode": "list",
+          "cachedResultName": "qwen/qwen-max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1020,
+        380
+      ],
+      "id": "9b34483e-97b3-41ef-8c96-27cdf603f967",
+      "name": "qwen-max by OpenRouter1",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "qwen/qwen-max",
+          "mode": "list",
+          "cachedResultName": "qwen/qwen-max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1020,
+        1340
+      ],
+      "id": "bbe06393-bd46-41c1-9ca7-0c11f66b789e",
+      "name": "qwen-max by OpenRouter2",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "list",
+          "cachedResultName": "openai/gpt-oss-120b"
+        },
+        "options": {
+          "maxTokens": 8000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -1000,
+        1100
+      ],
+      "id": "4f0f3c4f-d4d1-43cd-89f5-0bc3037db208",
+      "name": "gpt-oss-120b by OpenRouter2",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Question memorizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Presentation Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question memorizer": {
+      "main": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_database_info_tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "execute_query_tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preview_table": {
+      "ai_tool": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list_sources": {
+      "ai_tool": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_documentation": {
+      "ai_tool": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory1": {
+      "ai_memory": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Question memorizer1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HR Presentation Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question memorizer1": {
+      "main": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_database_info_tool1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "execute_query_tool1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preview_table1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list_sources1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_documentation1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory2": {
+      "ai_memory": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Question memorizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Question memorizer1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Date & Time": {
+      "ai_tool": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Service Agent": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HR Agent": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HR Presentation Agent": {
+      "main": [
+        [
+          {
+            "node": "Slack1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Presentation Agent": {
+      "main": [
+        [
+          {
+            "node": "Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Date & Time1": {
+      "ai_tool": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orchestrator Agent": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gpt-oss-120b by OpenRouter": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "HR Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gpt-oss-120b by OpenRouter1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Customer Service Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "qwen-max by OpenRouter1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Presentation Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "qwen-max by OpenRouter2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "HR Presentation Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gpt-oss-120b by OpenRouter2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "6c760fb6-c6ed-4633-b425-4464551d988b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "bed70c3d5932f0a13090eaa7ba831381631f32763677bf2351959e70c502aea7"
+  },
+  "id": "LZT95NbUDtIy4zud",
+  "tags": [
+    {
+      "createdAt": "2025-11-14T09:27:59.284Z",
+      "updatedAt": "2025-11-14T09:27:59.284Z",
+      "id": "ElpakXlgilqsIY9c",
+      "name": "webinar"
+    },
+    {
+      "createdAt": "2025-11-13T14:56:07.988Z",
+      "updatedAt": "2025-11-13T14:56:07.988Z",
+      "id": "Wl6wS6PK5KlNbCz6",
+      "name": "in-progress"
+    },
+    {
+      "createdAt": "2025-11-14T01:05:46.917Z",
+      "updatedAt": "2025-11-14T01:05:46.917Z",
+      "id": "pAnndpROLQK9UKah",
+      "name": "tested@8Sep2025"
+    },
+    {
+      "createdAt": "2025-11-14T09:27:59.289Z",
+      "updatedAt": "2025-11-14T09:27:59.289Z",
+      "id": "ufRi8pUXGve4j9NN",
+      "name": "tested@17Sep2025"
+    }
+  ]
+}

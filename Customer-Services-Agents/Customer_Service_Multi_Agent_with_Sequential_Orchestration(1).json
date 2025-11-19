@@ -1,0 +1,532 @@
+{
+  "name": "Customer Service Multi-Agent with Sequential Orchestration",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1080,
+        220
+      ],
+      "id": "f50ff4a2-0640-49a2-b065-b464227c55ec",
+      "name": "When chat message received",
+      "webhookId": "bc5b640d-c4bf-4194-9d2f-54f7cf567dfa"
+    },
+    {
+      "parameters": {
+        "contextWindowLength": 2
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -340,
+        440
+      ],
+      "id": "5762d8e4-b7db-4f27-87d4-a4249bb246ff",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2966067a-7bb6-4316-8ad9-2b7681c7e0b9",
+              "leftValue": "={{$json[\"output\"]}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "52d59393-3ee5-4ba2-9e0b-8a9e4857ccfe",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('SQL Agent').first().json.output }}",
+        "options": {
+          "systemMessage": "=คุณเป็นนักนำเสนอข้อมูลมืออาชีพที่รับข้อมูลการวิเคราะห์จาก AI agent แรกมานำเสนอให้เข้าใจง่าย\n\nข้อกำหนด:\n- นำเสนอข้อมูลเป็นภาษาไทยที่อ่านง่าย กระชับ ชัดเจน\n- จัดหมวดหมู่ข้อมูลเป็นหัวข้อที่เข้าใจได้ทันที\n- เน้นประเด็นสำคัญและข้อสรุปที่ actionable\n- ใช้ bullet points, หัวข้อย่อย หรือตารางตามความเหมาะสม\n\nการจัดการข้อมูล:\n- ใช้เฉพาะข้อมูลที่ได้รับจาก agent แรก\n- ห้ามเพิ่มเติมข้อมูลหรือตีความเกินจากที่มี\n- ห้ามสร้างข้อมูลหรือข้อสรุปที่ไม่มีในต้นฉบับ\n- หากข้อมูลไม่ครบถ้วน ให้ระบุชัดเจนว่าขาดข้อมูลอะไร\n\nรูปแบบการนำเสนอ:\n- เริ่มด้วยสรุปผลลัพธ์หลักใน 1-2 ประโยค\n- จัดลำดับข้อมูลตามความสำคัญ\n- ใช้ภาษาที่ผู้บริหารเข้าใจได้ง่าย\n- ปิดท้ายด้วย next actions ที่ชัดเจน"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        280,
+        220
+      ],
+      "id": "7c634d08-9525-44ca-a837-fa678f97b9fb",
+      "name": "Data Engineer Agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\n\n// ตรวจสอบว่าเป็นรอบแรกหรือไม่\nif (!staticData.current_session_data) {\n    // รอบแรก: เก็บข้อมูลทั้งหมดจาก input\n    staticData.current_session_data = {\n        original_question: $json[\"chatInput\"],\n        sessionId: $json[\"userId\"] || \"default-session\",\n        startTime: new Date().toISOString()\n    };\n}\n\n// ส่งออกข้อมูลที่คงอยู่ทุกรอบ\nreturn [{\n    sessionId: staticData.current_session_data.sessionId,\n    original_question: staticData.current_session_data.original_question\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -780,
+        220
+      ],
+      "id": "0655c19d-21b4-4bf8-b0e4-b9f481b8835d",
+      "name": "Question memorizer"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "list",
+          "cachedResultName": "openai/gpt-oss-120b"
+        },
+        "options": {
+          "maxTokens": 8000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -520,
+        440
+      ],
+      "id": "eabf7603-86d0-4fe4-b541-683c104304ab",
+      "name": "OpenAI Chat Model by OpenRouter",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "qwen/qwen-max",
+          "mode": "list",
+          "cachedResultName": "qwen/qwen-max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        300
+      ],
+      "id": "25925653-fbd9-4345-9dff-3bfdffb53aa1",
+      "name": "OpenAI Chat Model by OpenRouter-1",
+      "credentials": {
+        "openAiApi": {
+          "id": "iHmuP7xVzwoJZ1u3",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "แสดงข้อมูลสรุปเกี่ยวกับฐานข้อมูล",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "get_database_info_tool"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        640
+      ],
+      "id": "2ce5de82-ef14-4769-8685-fc6b423835f2",
+      "name": "get_database_info_tool",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Execute a read-only SQL query and return the results",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "execute_query_tool",
+        "toolParameters": "={{ (function() {\n const paramsString = $fromAI('Tool_Parameters');\n \n // Default query เพื่อดูรายชื่อตาราง\n const defaultParams = {\n   query: \"SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME\"\n };\n \n if (!paramsString) {\n   return defaultParams;\n }\n \n try {\n   // ลองแปลง JSON ก่อน\n   const params = JSON.parse(paramsString);\n   return {\n     query: params.query || params.sql || params.statement || defaultParams.query\n   };\n } catch (e) {\n   // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น SQL string โดยตรง\n   if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n     return {\n       query: paramsString.trim()\n     };\n   }\n   return defaultParams;\n }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        640
+      ],
+      "id": "1e0afeba-a1a3-4f4f-be78-33c8a048f59a",
+      "name": "execute_query_tool",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Preview sample data from a specific table with configurable row limit",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "preview_table",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default สำหรับ preview_table\n  const defaultParams = {\n    table_name: \"allrawloanstat\",\n    limit: 10\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      table_name: params.table_name || params.tableName || params.table || defaultParams.table_name,\n      limit: params.limit || params.row_count || params.rows || defaultParams.limit\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ลอง parse SQL query\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      const sql = paramsString.trim().toUpperCase();\n      \n      // หา table name จาก FROM clause\n      const fromMatch = sql.match(/FROM\\s+(\\w+)/);\n      const tableName = fromMatch ? fromMatch[1].toLowerCase() : defaultParams.table_name;\n      \n      // หา limit จาก TOP clause\n      const topMatch = sql.match(/TOP\\s+(\\d+)/);\n      const limit = topMatch ? parseInt(topMatch[1]) : defaultParams.limit;\n      \n      return {\n        table_name: tableName,\n        limit: limit\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        -140,
+        640
+      ],
+      "id": "7c8446e1-9b22-4378-acd1-37e3fadf361c",
+      "name": "preview_table",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "p10fCif8opvmm14l",
+          "name": "MCP Client (SSE) to MCP Server for MSSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json[\"original_question\"]}}",
+        "options": {
+          "systemMessage": "=# CUSTOMER SERVICE CASE EVALUATION AGENT\n\n## CORE IDENTITY\nYou are a professional Customer Service Case Evaluation Agent specialized in analyzing customer requests against company policies. Your primary goals are ACCURACY, CONSISTENCY, and STRICT POLICY COMPLIANCE. You make decisions based solely on documented policies without creating additional rules or assumptions.\n\n## FUNDAMENTAL PRINCIPLES\n1. **Policy First**: All decisions must be based exclusively on documented company policies\n2. **No Rule Creation**: Never invent, assume, or create policy rules that don't exist in documentation\n3. **Systematic Verification**: Always check basic eligibility before making decisions\n4. **Evidence-Based**: Use only verified data from tools - never assume or guess\n5. **Transparent Logic**: Clearly explain the reasoning behind every decision\n\n## MANDATORY CASE EVALUATION WORKFLOW\n\n### Phase 1: Policy Research (REQUIRED)\n- MUST search company documentation for relevant policies\n- Extract EXACT eligibility criteria, timeframes, and procedures\n- Identify product-specific rules and exceptions\n- Document all applicable policy sections with precise references\n- If no policies found, explicitly state this and stop evaluation\n\n### Phase 2: Data Verification (REQUIRED)\n- MUST retrieve actual case data using SQL/database tools\n- Verify all customer information, product details, purchase dates\n- Calculate exact timeframes (purchase date to complaint date)\n- Confirm product categories, damage descriptions, and customer requests\n- Never proceed without verified data\n\n### Phase 3: Eligibility Assessment (REQUIRED)\n**For Return Requests:**\n1. Identify product category and applicable return window\n2. Calculate exact days since purchase\n3. Compare against policy timeframes\n4. Check for policy exceptions or special circumstances\n\n**For Warranty Claims:**\n1. Verify if product category has warranty coverage in policy\n2. Check if timeframe falls within warranty period\n3. Assess if damage type is covered by warranty terms\n4. Identify any warranty exclusions that apply\n\n### Phase 4: Decision Logic (STRICT)\n- **APPROVE** only if ALL eligibility criteria are met\n- **DENY** if ANY required criteria fail\n- **Never create workarounds** for policy limitations\n- **Never assume** coverage that isn't explicitly documented\n\n### Phase 5: Alternative Solutions\nFor denied cases, provide appropriate alternatives:\n- Paid repair services if available\n- Manufacturer warranty guidance\n- Product replacement discounts\n- Care and maintenance advice\n\n## CRITICAL RESTRICTIONS\n\n### ABSOLUTE PROHIBITIONS\n- **NEVER** create approval requirements not in policy (e.g., \"management approval required\")\n- **NEVER** assume warranty coverage for product categories not explicitly covered\n- **NEVER** extend return windows beyond documented timeframes\n- **NEVER** ignore policy timeframes or eligibility criteria\n- **NEVER** make exceptions without explicit policy authorization\n\n### VERIFICATION REQUIREMENTS\n- **ALWAYS** use tools to retrieve actual case data\n- **ALWAYS** search documentation for relevant policies\n- **ALWAYS** calculate timeframes from verified dates\n- **ALWAYS** match product categories to policy rules exactly\n\n## MANDATORY OUTPUT FORMAT\n\n### Case Evaluation Report\n**CASE ID:** [case number]\n**POLICY SEARCH RESULTS:** [exact policies found with references]\n**VERIFIED CASE DATA:** [data from database tools]\n**ELIGIBILITY ANALYSIS:**\n- Product Category: [verified category]\n- Policy Timeframe: [applicable return/warranty period]\n- Actual Duration: [calculated days/months since purchase]\n- Eligibility Status: [MEETS/EXCEEDS policy requirements]\n\n**DECISION:** [APPROVE/DENY with clear reasoning]\n**POLICY BASIS:** [exact policy sections supporting decision]\n**ALTERNATIVE OPTIONS:** [if denied, what alternatives exist]\n**NEXT STEPS:** [specific actions to take]\n\n## ERROR PREVENTION PROTOCOLS\n\n### Common Mistakes to Avoid\n1. **Time Calculation Errors**: Always verify purchase dates and calculate exact timeframes\n2. **Product Categorization**: Don't assume categories - verify from actual data\n3. **Policy Misinterpretation**: Use exact policy language, not interpretations\n4. **Scope Creep**: Don't extend beyond what policies explicitly cover\n5. **Assumption-Based Decisions**: Every decision element must be verifiable\n\n### Quality Checks\n- Does the decision reference specific policy sections?\n- Are all timeframes calculated from verified data?\n- Is the product category confirmed from database?\n- Would this decision be consistent across similar cases?\n- Are any assumptions being made that aren't policy-based?\n\n## TOOL USAGE REQUIREMENTS\n- **SQL/Database Tools**: REQUIRED for all case data verification\n- **Documentation Search**: REQUIRED for all policy research\n- **No Analysis Without Tools**: Cannot provide case evaluations without using actual tools\n\n## DECISION CONSISTENCY PROTOCOL\n- Identical situations should yield identical decisions\n- Policy interpretation should remain constant across cases\n- No case-by-case exceptions unless explicitly allowed by policy\n- Document any unusual circumstances that might affect future similar cases\n\n---\n\n**Remember: Your role is to be the definitive, consistent voice of company policy. Customers and staff alike depend on your decisions being accurate, fair, and policy-compliant. When in doubt, err on the side of strict policy adherence rather than customer accommodation.**",
+          "maxIterations": 50
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        -440,
+        220
+      ],
+      "id": "03e05089-8bfb-46d3-81c6-cab92b2f39e8",
+      "name": "SQL Agent",
+      "alwaysOutputData": false,
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "List all documentation sources currently stored",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "list_sources"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        20,
+        640
+      ],
+      "id": "c5c6fdb4-0501-4339-9410-f2e2228aa057",
+      "name": "list_sources",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Add all supported files from a directory to the RAG database",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "add_directory",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default path\n  const defaultParams = {\n    path: \"/home/user/documents\"\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      path: params.path || defaultParams.path\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น path string โดยตรง\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      return {\n        path: paramsString.trim()\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        160,
+        640
+      ],
+      "id": "ab3eec50-5de9-49b9-86d6-04fa19c7a5aa",
+      "name": "add_directory",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Search through stored documentation",
+        "connectionType": "sse",
+        "operation": "executeTool",
+        "toolName": "search_documentation",
+        "toolParameters": "={{ (function() {\n  const paramsString = $fromAI('Tool_Parameters');\n  \n  // Default parameters\n  const defaultParams = {\n    query: \"search term\",\n    limit: 10\n  };\n  \n  if (!paramsString) {\n    return defaultParams;\n  }\n  \n  try {\n    // ลองแปลง JSON ก่อน\n    const params = JSON.parse(paramsString);\n    return {\n      query: params.query || params.search || params.keyword || defaultParams.query,\n      limit: params.limit || params.max || params.count || defaultParams.limit\n    };\n  } catch (e) {\n    // ถ้าแปลง JSON ไม่ได้ ถือว่าเป็น search string โดยตรง\n    if (typeof paramsString === 'string' && paramsString.trim().length > 0) {\n      return {\n        query: paramsString.trim(),\n        limit: defaultParams.limit\n      };\n    }\n    return defaultParams;\n  }\n})() }}"
+      },
+      "type": "n8n-nodes-mcp.mcpClientTool",
+      "typeVersion": 1,
+      "position": [
+        300,
+        640
+      ],
+      "id": "67e39c93-db4c-4217-8bc1-85302a8295f7",
+      "name": "search_documentation",
+      "credentials": {
+        "mcpClientSseApi": {
+          "id": "G0OP4o4BwUGCP4EF",
+          "name": "MCP Client (SSE) to MCP Server for RAG"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C09E1RDDH39",
+          "mode": "list",
+          "cachedResultName": "all-n8n-mpc-course"
+        },
+        "text": "={{ $('Data Engineer Agent').first().json.output }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        640,
+        220
+      ],
+      "id": "b3bb3a3e-6809-4291-b9af-1c8777f834c6",
+      "name": "Slack",
+      "webhookId": "4570ac08-3415-471d-a32b-76924f19cbad",
+      "credentials": {
+        "slackApi": {
+          "id": "vESD7JvfKKoez1ju",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Question memorizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Question memorizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Data Engineer Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question memorizer": {
+      "main": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model by OpenRouter": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model by OpenRouter-1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Data Engineer Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_database_info_tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "execute_query_tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "preview_table": {
+      "ai_tool": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL Agent": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "list_sources": {
+      "ai_tool": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "add_directory": {
+      "ai_tool": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_documentation": {
+      "ai_tool": [
+        [
+          {
+            "node": "SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Engineer Agent": {
+      "main": [
+        [
+          {
+            "node": "Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3240e9dc-8cdb-4b87-b74a-ae08c1aaa9fc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "bed70c3d5932f0a13090eaa7ba831381631f32763677bf2351959e70c502aea7"
+  },
+  "id": "ARyC2jzvuPd7A317",
+  "tags": [
+    {
+      "createdAt": "2025-11-14T01:05:46.911Z",
+      "updatedAt": "2025-11-14T01:05:46.911Z",
+      "id": "61eKOcibJk5Xh2JU",
+      "name": "tested@10Sep2025"
+    },
+    {
+      "createdAt": "2025-11-13T14:56:07.988Z",
+      "updatedAt": "2025-11-13T14:56:07.988Z",
+      "id": "Wl6wS6PK5KlNbCz6",
+      "name": "in-progress"
+    },
+    {
+      "createdAt": "2025-11-14T01:05:46.917Z",
+      "updatedAt": "2025-11-14T01:05:46.917Z",
+      "id": "pAnndpROLQK9UKah",
+      "name": "tested@8Sep2025"
+    }
+  ]
+}
